@@ -1,8 +1,8 @@
 # ADR 0001: Monorepo layout and application stack
 
-- **Date:** 2026-11-06
-- **Status:** Proposed
-- **Ticket:** CHURN-21
+- **Date:** 2026-11-06 (updated 2026-12-02)
+- **Status:** Accepted
+- **Ticket:** CHURN-21 (decision), CHURN-26 (update for T-1)
 - **Author:** Qasim
 - **Reviewer:** Tech Lead
 
@@ -173,7 +173,9 @@ Cons:
 2. **FastAPI for the backend.** The scoring job and ML code are Python, so a Python API keeps the backend side in one language and lets the job and the API share database code. Pydantic validates input and output, `/docs` documents the API, and the CSV export is a simple streaming response. The API serves a few endpoints, not a large web application, so Django would be more than needed.
 3. **Next.js for the frontend, reaching FastAPI through `rewrites`.** The developer already works with Next.js, which matters most for the deadline. A single rewrite rule (`/api/:path*` → `API_URL`) puts the dashboard and API on one origin: no CORS, simple same-origin login cookies, and FastAPI never exposed outside the Compose network. No route handlers or proxy code are written. Next.js is only the UI; all business logic stays in FastAPI.
 4. **The model runs in a weekly batch job, not in the API.** The output is a weekly list, so loading the model in the API would keep a large model and heavy libraries in a long-running service for nothing. A scoring job runs once a week, loads `churn_model.joblib`, scores all monthly subscribers and writes the scores to the database. The API only reads them.
-5. **`ChurnPredictor` lives at `churn_ml.predictor.ChurnPredictor`.** `ml/` becomes an installable package named `churn_ml`. Training and the scoring job both import the class from this one path, and the model is re-saved after the move so the path stored inside `churn_model.joblib` matches (CHURN-6).
+5. **`ChurnPredictor` lives at `churn_ml.predictor.ChurnPredictor`.** `ml/` becomes an installable package named `churn_ml`. Training and the scoring job both import the class from this one path, and the model is re-saved after the move so the path stored inside `churn_model.joblib` matches (T-1).
+6. **Feature engineering has one source of truth: `churn_ml.features`.** The pipeline boundary sits between two steps: `features.py` turns raw listening logs and transactions into one row per user, and the saved scikit-learn pipeline (inside `churn_model.joblib`) does model-level preprocessing. Training and the scoring job import the same `features.py`, so notebook and production logic cannot drift apart. A parity test checks that `features.py` produces exactly the notebook's feature matrix (same columns, same order, same values).
+7. **The model ships with a metadata file.** The export script writes `churn_model.joblib` and `metadata.json` side by side. `metadata.json` holds the decision threshold (0.614), the exact `feature_names` order, and the Python, scikit-learn and LightGBM versions used for training. Only this trusted artifact is ever loaded, because unpickling a joblib file can execute code.
 
 ### Layout
 
@@ -182,16 +184,20 @@ apps/web/                     Next.js dashboard (UI only, rewrites /api/* to Fas
 services/api/                 FastAPI: reads weekly scores from the database, serves the list and CSV
 ml/                           installable package `churn_ml`
   pyproject.toml              base deps (scoring) + [train] extra
+  src/churn_ml/features.py    raw logs + transactions → one feature row per user (shared)
   src/churn_ml/predictor.py   ChurnPredictor
+  src/churn_ml/export.py      trains and writes the model + metadata.json
   src/churn_ml/score.py       weekly scoring job (python -m churn_ml.score)
+  artifacts/                  churn_model.joblib + metadata.json (not committed)
   notebooks/                  experiments, evaluation, model card
+tests/                        unit tests + features parity test
 docs/adr/                     architecture decision records
 ```
 
 ### Where the model runs
 
 ```
-weekly:     scoring job → loads churn_model.joblib → scores subscribers → writes scores to DB
+weekly:     scoring job → features.py → loads churn_model.joblib + metadata.json → scores subscribers → writes scores to DB
 on demand:  browser → Next.js (/api/* rewrite) → FastAPI → reads latest scores from DB
 ```
 
@@ -221,16 +227,17 @@ Microservices, Kubernetes, message queues, caching layers (e.g. Redis) and workf
 
 - **CI needs path filters** so Python and JavaScript jobs run only when their part of the repo changes.
 - **Two package ecosystems** (pip and npm) are maintained in one repo.
-- **Versions must match exactly.** scikit-learn and LightGBM are pinned in the base dependencies of `ml/pyproject.toml` (currently scikit-learn==1.9.1; LightGBM pinned to the version the model was trained with), so training and scoring cannot drift apart.
+- **Versions must match exactly.** scikit-learn and LightGBM are pinned in the base dependencies of `ml/pyproject.toml` to the versions installed in the training environment (checked with `pip show scikit-learn lightgbm`), so training and scoring cannot drift apart. The same versions are recorded in `metadata.json`.
 - **Preprocessing ships with the model.** Scaling and encoding stay inside the saved scikit-learn pipeline, so scoring applies exactly the same transformations as training.
-- **The model must be re-saved under the new import path.** joblib stores the class path inside `churn_model.joblib`; after the move it must be `churn_ml.predictor.ChurnPredictor`, and the model is re-saved from that path (CHURN-6).
+- **The model must be re-saved under the new import path.** joblib stores the class path inside `churn_model.joblib`; after the move it must be `churn_ml.predictor.ChurnPredictor`, and the model is re-saved from that path (T-1).
+- **Unit tests must not need the real model file.** Once `churn_model.joblib` is no longer in Git, CI cannot load it, so unit tests use small in-memory fixtures. The CI workflow paths for ruff and pytest are updated to the new `ml/` layout.
 - **Scores are only as fresh as the last weekly run.** The dashboard shows when the scores were produced, and a failed run must be visible (job exit code and a run timestamp in the database).
 - **`API_URL` is a build argument for the web image**, because Next.js reads the rewrite destination at build time.
 - **FastAPI has no CORS configuration** and is not reachable from outside the Compose network.
-- **Next.js telemetry must be disabled** (`NEXT_TELEMETRY_DISABLED=1`) in every environment, to respect the data constraint (CHURN-7).
-- **No hosted preview URLs.** Because nothing is deployed to public cloud, QA tests run on a clean checkout of the PR branch instead of a preview link.
-- **Model files are not committed.** `churn_model.joblib` stops being tracked in Git (CHURN-6) so the repo stays light.
+- **Next.js telemetry must be disabled** (`NEXT_TELEMETRY_DISABLED=1`) in every environment, to respect the data constraint (T-6).
+- **No hosted preview URLs.** Because nothing is deployed to public cloud, a PR is tested on a clean checkout of its branch instead of a preview link.
+- **Model files are not committed.** `churn_model.joblib` and `metadata.json` stop being tracked in Git (T-1) so the repo stays light.
 
 ## Review date
 
-After the Sprint 2 Review (client walkthrough): check whether the monorepo, FastAPI, Next.js rewrites and the weekly batch job slowed delivery anywhere or caused integration problems.
+After T-6 (the dashboard is working end to end): check whether the monorepo, FastAPI, Next.js rewrites and the weekly batch job slowed delivery anywhere or caused integration problems.
