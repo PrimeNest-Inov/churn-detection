@@ -102,8 +102,13 @@ def export_model(
     )[:, 1]
 
     precision, _, thresholds = precision_recall_curve(y_train, oof_probs)
-    idx = np.argmax(precision[:-1] >= TARGET_PRECISION)
-    threshold = float(thresholds[idx])
+    matches = np.flatnonzero(precision[:-1] >= TARGET_PRECISION)
+    if len(matches) == 0:
+        raise ValueError(
+            f"Model did not reach TARGET_PRECISION= {TARGET_PRECISION}"
+            f"(max cv precision= {precision[:-1].max():.4f})"
+        )
+    threshold = float(thresholds[matches[0]])
 
     pipeline.fit(X_train, y_train)
     test_probs = pipeline.predict_proba(X_test)[:, 1]
