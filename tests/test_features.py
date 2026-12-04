@@ -128,6 +128,35 @@ def test_same_date_transaction_tie_break():
     assert row["days_to_expire"] == 25
 
 
+def test_empty_transactions_df():
+    users_df = pd.DataFrame({"msno": ["u_empty"]})
+    logs_df = pd.DataFrame(
+        columns=["msno", "date", "total_secs", "num_unq", "num_25", "num_100"]
+    )
+    transactions_df = pd.DataFrame(
+        columns=[
+            "msno",
+            "transaction_date",
+            "membership_expire_date",
+            "plan_list_price",
+            "actual_amount_paid",
+            "is_cancel",
+            "is_auto_renew",
+        ]
+    )
+
+    result = build_features(users_df, logs_df, transactions_df).set_index("msno")
+    row = result.loc["u_empty"]
+
+    assert list(result.columns) == FEATURE_COLUMNS
+    assert row["no_transactions"] == 1
+    assert row["num_transactions"] == 0
+    assert row["cancel_count"] == 0
+    assert row["avg_discount"] == pytest.approx(0.0)
+    assert row["last_auto_renew"] == 0
+    assert pd.isna(row["days_to_expire"])
+
+
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 REF_PATH = DATA_DIR / "processed" / "x_test_ref.csv"
 RAW_FILES = [

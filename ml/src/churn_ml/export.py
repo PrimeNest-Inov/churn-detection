@@ -57,6 +57,9 @@ def build_pipeline():
         "days_to_expire",
     ]
     bin_cols = ["is_ghost", "no_transactions", "last_auto_renew"]
+    assert set(num_cols + bin_cols) == set(FEATURE_COLUMNS), (
+        "Pipeline columns drifted from FEATURE_COLUMNS"
+    )
 
     num_pipe = make_pipeline(SimpleImputer(strategy="median"), StandardScaler())
     preprocess = ColumnTransformer(
@@ -88,6 +91,9 @@ def export_model(
         ref_date=DEFAULT_REF_DATE,
     )
 
+    assert (fm["msno"].to_numpy() == sample_df["msno"].to_numpy()).all(), (
+        "Feature matrix msno order drifted from sample_df"
+    )
     X = fm[FEATURE_COLUMNS]
     y = sample_df["is_churn"].reset_index(drop=True)
 
@@ -108,14 +114,14 @@ def export_model(
             f"Model did not reach TARGET_PRECISION= {TARGET_PRECISION}"
             f"(max cv precision= {precision[:-1].max():.4f})"
         )
-    threshold = float(thresholds[matches[0]])
+    threshold = round(float(thresholds[matches[0]]), 6)
 
     pipeline.fit(X_train, y_train)
     test_probs = pipeline.predict_proba(X_test)[:, 1]
     test_pr_auc = float(average_precision_score(y_test, test_probs))
 
     metadata = {
-        "threshold": round(threshold, 6),
+        "threshold": threshold,
         "feature_names": FEATURE_COLUMNS,
         "python_version": platform.python_version(),
         "sklearn_version": sklearn.__version__,
