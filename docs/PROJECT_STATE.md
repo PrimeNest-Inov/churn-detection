@@ -24,7 +24,7 @@ A weekly list of up to 500 high-risk monthly subscribers, shown in a simple web 
 | T-2 | PostgreSQL schema (tables, keys, indexes) + local Postgres; ADR 0002 | — | Not started |
 | T-3 | Weekly batch scoring job + SHAP top-3 reasons + idempotent upsert | — | Not started |
 | T-4 | FastAPI read layer (endpoints, Pydantic schemas, pagination, tests) | — | Not started |
-| T-5 | Docker (one image, two entrypoints) + Docker Compose | — | Not started |
+| T-5 | Docker images (API without ML libraries, per ADR 0001) + Docker Compose | — | Not started |
 | T-6 | Next.js retention dashboard | — | Not started |
 
 A Jira ticket is created only when the Tech Lead starts that task.

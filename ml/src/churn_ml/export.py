@@ -1,4 +1,5 @@
 import json
+import platform
 from pathlib import Path
 
 import joblib
@@ -111,6 +112,7 @@ def export_model(
     metadata = {
         "threshold": round(threshold, 6),
         "feature_names": FEATURE_COLUMNS,
+        "python_version": platform.python_version(),
         "sklearn_version": sklearn.__version__,
         "lightgbm_version": lightgbm.__version__,
         "best_params": BEST_PARAMS,
