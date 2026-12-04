@@ -79,6 +79,8 @@ kaggle.json
 scratch/
 
 # --- Experiment Tracking & Model Checkpoints (Optional / ML artifacts) ---
+ml/artifacts/
+*.joblib
 mlruns/
 wandb/
 lightning_logs/

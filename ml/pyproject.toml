@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "churn-ml"
+version = "0.1.0"
+description = "Churn prediction ML package (feature engineering, training, batch scoring)"
+requires-python = ">=3.12"
+dependencies = [
+    "joblib==1.5.3",
+    "lightgbm==4.7.0",
+    "numpy==2.5.3",
+    "pandas==3.0.6",
+    "scikit-learn==1.9.1",
+]
+
+[project.optional-dependencies]
+train = [
+    "matplotlib",
+    "jupyter",
+    "tqdm",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]

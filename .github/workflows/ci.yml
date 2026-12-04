@@ -25,11 +25,11 @@ jobs:
           python-version: "3.14"
           cache: pip
           cache-dependency-path: |
-            requirements.txt
+            ml/pyproject.toml
             requirements-dev.txt
 
       - name: Install dependencies
-        run: pip install -r requirements-dev.txt
+        run: pip install -e ./ml -r requirements-dev.txt
 
       - name: Lint
         run: ruff check .
