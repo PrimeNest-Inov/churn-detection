@@ -15,7 +15,6 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 from churn_ml.features import (
-    DEFAULT_CUTOFF,
     DEFAULT_REF_DATE,
     FEATURE_COLUMNS,
     build_features,
@@ -86,7 +85,6 @@ def export_model(
         logs_df,
         trans_df,
         ref_date=DEFAULT_REF_DATE,
-        cutoff=DEFAULT_CUTOFF,
     )
 
     X = fm[FEATURE_COLUMNS]
@@ -117,7 +115,6 @@ def export_model(
         "lightgbm_version": lightgbm.__version__,
         "best_params": BEST_PARAMS,
         "ref_date": DEFAULT_REF_DATE,
-        "cutoff": DEFAULT_CUTOFF,
         "test_pr_auc": round(test_pr_auc, 6),
     }
 

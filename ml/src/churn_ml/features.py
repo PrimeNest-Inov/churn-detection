@@ -21,7 +21,6 @@ FEATURE_COLUMNS = [
 ]
 
 DEFAULT_REF_DATE = "2017-03-31"
-DEFAULT_CUTOFF = 20170401
 
 
 def build_features(
@@ -29,14 +28,14 @@ def build_features(
     logs_df: pd.DataFrame,
     transactions_df: pd.DataFrame,
     ref_date: str = DEFAULT_REF_DATE,
-    cutoff: int = DEFAULT_CUTOFF,
 ) -> pd.DataFrame:
     """Build the 16-column churn feature matrix aligned with users_df['msno']."""
     ref_ts = pd.Timestamp(ref_date)
+    ref_int = int(ref_ts.strftime("%Y%m%d"))
     base = users_df[["msno"]].copy()
 
     # Filter and aggregate user logs
-    logs = logs_df[logs_df["msno"].isin(base["msno"])]
+    logs = logs_df[(logs_df["date"] <= ref_int) & (logs_df["msno"].isin(base["msno"]))]
     user_features = (
         logs.groupby("msno")
         .agg(
@@ -84,7 +83,7 @@ def build_features(
 
     # Filtering transactions (leakage prevention) & sorting chronologically
     trans = transactions_df[
-        (transactions_df["transaction_date"] < cutoff)
+        (transactions_df["transaction_date"] <= ref_int)
         & (transactions_df["msno"].isin(base["msno"]))
     ].copy()
 
