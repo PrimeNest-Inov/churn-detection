@@ -19,7 +19,7 @@ FEATURE_COLUMNS = [
     "days_to_expire",
     "no_transactions",
 ]
-
+MISSING_RECENCY_DAYS = 31.0
 DEFAULT_REF_DATE = "2017-03-31"
 
 
@@ -66,7 +66,9 @@ def build_features(
     # Left join user log features and handle ghost users
     fm = base.merge(user_features, on="msno", how="left")
     fm["is_ghost"] = fm["active_days"].isna().astype(int)
-    fm["days_since_last_active"] = fm["days_since_last_active"].fillna(31.0)
+    fm["days_since_last_active"] = fm["days_since_last_active"].fillna(
+        MISSING_RECENCY_DAYS
+    )
 
     zero_log_cols = [
         "active_days",

@@ -1,6 +1,6 @@
 # Project State
 
-- **Updated:** 2026-12-02
+- **Updated:** 2026-12-04
 - **Project:** TuneLoop churn prediction pilot
 - **Repo:** PrimeNest-Inov/churn-detection · **Jira:** Churn Detection (key `CHURN`)
 - **Current task:** T-1 (CHURN-26)
@@ -40,11 +40,8 @@ A Jira ticket is created only when the Tech Lead starts that task.
 - All data stays internal: Docker Compose locally, only the Next.js port is published, no public cloud hosting (no Vercel), no third-party AI services
 - Database: PostgreSQL (decided in T-2, recorded in ADR 0002)
 
-## Known risks (T-1)
-- Moving `ChurnPredictor` to `churn_ml.predictor` breaks the class path stored in the old joblib file; the model must be re-saved
-- Once the model file leaves Git, tests that load it will fail in CI; unit tests must use in-memory fixtures
-- `.github/workflows/ci.yml` paths for ruff and pytest must follow the new `ml/` layout
-- `requirements.txt` does not pin LightGBM yet; pin it to the training version
+## Known risks
+- None active for T-1 (all T-1 risks — `churn_ml.predictor` re-export, in-memory CI tests, `ci.yml` `ml/` paths, and pinned `lightgbm==4.7.0` in `ml/pyproject.toml` — resolved in CHURN-26).
 
 ## Working agreement
 - Every task: Jira ticket → branch from `main` (`feature/CHURN-<n>-short-name`) → commits → PR → CI green → Tech Lead review → `tl-approved` → squash merge → ticket Done
