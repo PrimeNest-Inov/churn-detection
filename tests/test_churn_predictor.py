@@ -1,8 +1,7 @@
 import numpy as np
 import pandas as pd
 import pytest
-
-from churn_predictor import ChurnPredictor
+from churn_ml.predictor import ChurnPredictor
 
 
 class FakePipeline:
