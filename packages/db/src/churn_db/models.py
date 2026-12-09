@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from datetime import date, datetime
 
 from sqlalchemy import (
@@ -43,6 +45,14 @@ class ScoringRun(Base):
         CheckConstraint(
             "status IN ('running', 'success', 'failed')",
             name="ck_scoring_runs_status",
+        ),
+        CheckConstraint(
+            "threshold >= 0.0 AND threshold <= 1.0",
+            name="ck_scoring_runs_threshold_range",
+        ),
+        CheckConstraint(
+            "total_scored IS NULL OR total_scored >= 0",
+            name="ck_scoring_runs_total_scored_non_negative",
         ),
         Index(
             "uq_scoring_runs_running_date",

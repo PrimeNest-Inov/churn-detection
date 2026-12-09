@@ -55,6 +55,14 @@ def upgrade() -> None:
         sa.CheckConstraint(
             "status IN ('running', 'success', 'failed')", name="ck_scoring_runs_status"
         ),
+        sa.CheckConstraint(
+            "threshold >= 0.0 AND threshold <= 1.0",
+            name="ck_scoring_runs_threshold_range",
+        ),
+        sa.CheckConstraint(
+            "total_scored IS NULL OR total_scored >= 0",
+            name="ck_scoring_runs_total_scored_non_negative",
+        ),
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_index(

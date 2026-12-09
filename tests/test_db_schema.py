@@ -7,12 +7,12 @@ from alembic import command
 from alembic.config import Config
 from churn_db.models import ChurnPrediction, Customer, ScoringRun
 from churn_db.session import make_engine, make_session_factory
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 from sqlalchemy.exc import IntegrityError
 
 pytestmark = pytest.mark.skipif(
     not os.environ.get("DATABASE_URL"),
-    reason="DATABASE_URL not set (requires running PostgresSQL)",
+    reason="DATABASE_URL not set (requires running PostgreSQL)",
 )
 
 DB_DIR = Path(__file__).resolve().parents[1] / "packages" / "db"
@@ -29,9 +29,9 @@ def db_session():
     cfg = _alembic_config()
     command.upgrade(cfg, "head")
     engine = make_engine()
-    Sessionlocal = make_session_factory(engine)
+    SessionLocal = make_session_factory(engine)
 
-    with Sessionlocal() as session:
+    with SessionLocal() as session:
         session.execute(
             text(
                 "TRUNCATE TABLE churn_predictions, scoring_runs, customers RESTART IDENTITY CASCADE"
@@ -44,9 +44,29 @@ def db_session():
 
 def test_alembic_upgrade_downgrade_round_trip():
     cfg = _alembic_config()
-    command.upgrade(cfg, "head")
-    command.downgrade(cfg, "base")
-    command.upgrade(cfg, "head")
+    engine = make_engine()
+    try:
+        command.upgrade(cfg, "head")
+        command.downgrade(cfg, "base")
+        tables_after_down = set(inspect(engine).get_table_names())
+        assert {"customers", "scoring_runs", "churn_predictions"}.isdisjoint(
+            tables_after_down
+        )
+
+        command.upgrade(cfg, "head")
+        insp = inspect(engine)
+        assert {"customers", "scoring_runs", "churn_predictions"}.issubset(
+            set(insp.get_table_names())
+        )
+        sr_indexes = {idx["name"] for idx in insp.get_indexes("scoring_runs")}
+        cp_indexes = {idx["name"] for idx in insp.get_indexes("churn_predictions")}
+        assert {
+            "uq_scoring_runs_running_date",
+            "ix_scoring_runs_status_date_id",
+        }.issubset(sr_indexes)
+        assert "ix_churn_predictions_run_prob_high_risk" in cp_indexes
+    finally:
+        engine.dispose()
 
 
 def test_scoring_runs_partial_unique_and_status_check(db_session):
@@ -103,6 +123,22 @@ def test_scoring_runs_partial_unique_and_status_check(db_session):
 
     db_session.rollback()
 
+    # Out-of-range threshold and negative total_scored must fail CHECK constraints
+    for bad_run in [
+        ScoringRun(run_date=d2, status="failed", model_version="v1", threshold=1.5),
+        ScoringRun(
+            run_date=d2,
+            status="failed",
+            model_version="v1",
+            threshold=0.5,
+            total_scored=-1,
+        ),
+    ]:
+        db_session.add(bad_run)
+        with pytest.raises(IntegrityError):
+            db_session.commit()
+        db_session.rollback()
+
 
 def test_churn_prediction_constraints_and_fks(db_session):
     customer = Customer(
@@ -149,7 +185,7 @@ def test_churn_prediction_constraints_and_fks(db_session):
 
     db_session.rollback()
 
-    # Invalid masno FK
+    # Invalid msno FK
     db_session.add(
         ChurnPrediction(
             run_id=run.id,
@@ -166,26 +202,42 @@ def test_churn_prediction_constraints_and_fks(db_session):
 
     db_session.rollback()
 
-    # Out-of-range probability (> 1.0)
-    customer2 = Customer(
-        msno="u2", full_name="Sara", email="sara@example.com", phone="03007654321"
-    )
-    db_session.add(customer2)
-    db_session.commit()
-
+    # Invalid run_id FK
     db_session.add(
         ChurnPrediction(
-            run_id=run.id,
-            msno="u2",
-            churn_probability=1.5,
-            is_high_risk=True,
-            risk_tier="high",
+            run_id=999999,
+            msno="u1",
+            churn_probability=0.5,
+            is_high_risk=False,
+            risk_tier="medium",
             top_reasons=reasons,
         )
     )
     with pytest.raises(IntegrityError):
         db_session.commit()
     db_session.rollback()
+
+    # Out-of-range probability (> 1.0 and < 0.0)
+    customer2 = Customer(
+        msno="u2", full_name="Sara", email="sara@example.com", phone="03007654321"
+    )
+    db_session.add(customer2)
+    db_session.commit()
+
+    for bad_prob in (1.5, -0.01):
+        db_session.add(
+            ChurnPrediction(
+                run_id=run.id,
+                msno="u2",
+                churn_probability=bad_prob,
+                is_high_risk=True,
+                risk_tier="high",
+                top_reasons=reasons,
+            )
+        )
+        with pytest.raises(IntegrityError):
+            db_session.commit()
+        db_session.rollback()
 
     # Invalid risk_tier
     db_session.add(
