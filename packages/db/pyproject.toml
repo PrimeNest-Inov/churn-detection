@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "churn-db"
+version = "0.1.0"
+description = "Shared PostgreSQL models, session, and Alembic migrations for TuneLoop"
+requires-python = ">=3.12"
+dependencies = [
+    "sqlalchemy>=2.0",
+    "alembic>=1.13",
+    "psycopg[binary]>=3.2",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
