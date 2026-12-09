@@ -1,9 +1,9 @@
 # Project State
 
-- **Updated:** 2026-12-04
+- **Updated:** 2026-12-09
 - **Project:** TuneLoop churn prediction pilot
 - **Repo:** PrimeNest-Inov/churn-detection · **Jira:** Churn Detection (key `CHURN`)
-- **Current task:** T-1 (CHURN-26)
+- **Current task:** T-2 (CHURN-27)
 
 Paste this file at the start of a review or planning session. Update it when a task is merged or a decision changes.
 
@@ -20,8 +20,8 @@ A weekly list of up to 500 high-risk monthly subscribers, shown in a simple web 
 ## Roadmap (from the Tech Lead, one task at a time)
 | Task | What | Jira | Status |
 |---|---|---|---|
-| T-1 | ML core: `features.py`, export script (`churn_model.joblib` + `metadata.json`), parity test, ADR 0001 update | CHURN-26 | In progress |
-| T-2 | PostgreSQL schema (tables, keys, indexes) + local Postgres; ADR 0002 | — | Not started |
+| T-1 | ML core: `features.py`, export script (`churn_model.joblib` + `metadata.json`), parity test, ADR 0001 update | CHURN-26 | Done |
+| T-2 | PostgreSQL schema (tables, keys, indexes) + local Postgres; ADR 0002 | CHURN-27 | In progress |
 | T-3 | Weekly batch scoring job + SHAP top-3 reasons + idempotent upsert | — | Not started |
 | T-4 | FastAPI read layer (endpoints, Pydantic schemas, pagination, tests) | — | Not started |
 | T-5 | Docker images (API without ML libraries, per ADR 0001) + Docker Compose | — | Not started |
