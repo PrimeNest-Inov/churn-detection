@@ -1,3 +1,4 @@
+import hashlib
 import json
 import platform
 from pathlib import Path
@@ -39,6 +40,16 @@ BEST_PARAMS = {
 }
 
 
+def compute_file_sha256(path: Path) -> str:
+    """Return the hex SHA-256 digest of a file read in chunks."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            digest.update(chunk)
+
+    return digest.hexdigest()
+
+
 def build_pipeline():
     """Create the preprocessing + LightGBM classification pipeline."""
     num_cols = [
@@ -73,16 +84,24 @@ def build_pipeline():
 
 
 def export_model(
-    data_dir: Path = DATA_DIR, artifacts_dir: Path = ARTIFACTS_DIR
+    data_dir: Path = DATA_DIR,
+    artifacts_dir: Path = ARTIFACTS_DIR,
+    sample_size: int | None = 50000,
 ) -> dict:
     """Train the final LightGBM pipeline, calibrate threshold, and save artifacts."""
     train_df = pd.read_csv(data_dir / "train_v2.csv")
     logs_df = pd.read_csv(data_dir / "processed" / "sampled_logs.csv")
     trans_df = pd.read_csv(data_dir / "transactions_v2.csv")
 
-    sample_df, _ = train_test_split(
-        train_df, train_size=50000, stratify=train_df["is_churn"], random_state=42
-    )
+    if sample_size is not None and len(train_df) > sample_size:
+        sample_df, _ = train_test_split(
+            train_df,
+            train_size=sample_size,
+            stratify=train_df["is_churn"],
+            random_state=42,
+        )
+    else:
+        sample_df = train_df.copy()
 
     fm = build_features(
         sample_df,
@@ -139,7 +158,10 @@ def export_model(
     )
 
     artifacts_dir.mkdir(parents=True, exist_ok=True)
-    joblib.dump(predictor, artifacts_dir / "churn_model.joblib")
+    model_path = artifacts_dir / "churn_model.joblib"
+    joblib.dump(predictor, model_path)
+
+    metadata["model_sha256"] = compute_file_sha256(model_path)
 
     with open(artifacts_dir / "metadata.json", "w", encoding="utf-8") as f:
         json.dump(metadata, f, indent=2)

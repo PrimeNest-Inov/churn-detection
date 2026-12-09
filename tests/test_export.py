@@ -1,7 +1,10 @@
+import hashlib
+import json
+
 import joblib
 import numpy as np
 import pandas as pd
-from churn_ml.export import build_pipeline
+from churn_ml.export import build_pipeline, compute_file_sha256, export_model
 from churn_ml.features import FEATURE_COLUMNS
 from churn_ml.predictor import ChurnPredictor
 
@@ -68,3 +71,74 @@ def test_churn_predictor_joblib_round_trip(tmp_path):
     assert loaded.metadata == metadata
     assert np.allclose(loaded.predict_proba(x), predictor.predict_proba(x))
     assert np.array_equal(loaded.predict(x), predictor.predict(x))
+
+
+def test_compute_file_sha256(tmp_path):
+    target = tmp_path / "sample.bin"
+    payload = b"churn-model-bytes"
+    target.write_bytes(payload)
+
+    assert compute_file_sha256(target) == hashlib.sha256(payload).hexdigest()
+
+
+def test_export_model_writes_model_sha256_to_metadata(tmp_path, monkeypatch):
+    rng = np.random.default_rng(7)
+    n_users = 240
+    users = [f"u_{i}" for i in range(n_users)]
+    labels = [1] * 120 + [0] * (n_users - 120)
+    rng.shuffle(labels)
+
+    data_dir = tmp_path / "data"
+    (data_dir / "processed").mkdir(parents=True)
+    pd.DataFrame({"msno": users, "is_churn": labels}).to_csv(
+        data_dir / "train_v2.csv", index=False
+    )
+
+    log_rows = []
+    trans_rows = []
+
+    for msno, y_val in zip(users, labels):
+        n_days = 2 if y_val == 1 else 15
+        for d in range(n_days):
+            log_rows.append(
+                {
+                    "msno": msno,
+                    "date": 20170301 + d,
+                    "total_secs": 100.0 if y_val == 1 else 3000.0,
+                    "num_unq": 2 if y_val == 1 else 25,
+                    "num_25": 10 if y_val == 1 else 1,
+                    "num_100": 1 if y_val == 1 else 20,
+                }
+            )
+        trans_rows.append(
+            {
+                "msno": msno,
+                "transaction_date": 20170310,
+                "membership_expire_date": 20170410,
+                "plan_list_price": 149,
+                "actual_amount_paid": 149,
+                "is_cancel": 1 if y_val == 1 else 0,
+                "is_auto_renew": 0 if y_val == 1 else 1,
+            }
+        )
+
+    pd.DataFrame(log_rows).to_csv(
+        data_dir / "processed" / "sampled_logs.csv", index=False
+    )
+    pd.DataFrame(trans_rows).to_csv(data_dir / "transactions_v2.csv", index=False)
+    monkeypatch.setattr("churn_ml.export.TARGET_PRECISION", 0.6)
+    artifacts_dir = tmp_path / "artifacts"
+    metadata = export_model(
+        data_dir=data_dir, artifacts_dir=artifacts_dir, sample_size=None
+    )
+
+    model_path = artifacts_dir / "churn_model.joblib"
+    meta_path = artifacts_dir / "metadata.json"
+    assert model_path.exists()
+    assert meta_path.exists()
+
+    saved_meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    expected_sha = compute_file_sha256(model_path)
+    assert metadata["model_sha256"] == expected_sha
+    assert saved_meta["model_sha256"] == expected_sha
+    assert len(saved_meta["model_sha256"]) == 64
