@@ -1,15 +1,19 @@
+import json
 import os
 from datetime import date
 from pathlib import Path
 
+import joblib
+import lightgbm
 import numpy as np
 import pandas as pd
 import pytest
+import sklearn
 from alembic import command
 from alembic.config import Config
 from churn_db.models import ChurnPrediction, Customer, ScoringRun
 from churn_db.session import make_engine, make_session_factory
-from churn_ml.export import build_pipeline
+from churn_ml.export import build_pipeline, compute_file_sha256
 from churn_ml.features import FEATURE_COLUMNS
 from churn_ml.predictor import ChurnPredictor
 from churn_ml.score import (
@@ -20,9 +24,6 @@ from churn_ml.score import (
     run_scoring,
 )
 from sqlalchemy import func, select, text
-
-from tests.test_artifacts import _write_valid_artifacts
-from tests.test_export import _make_synthetic_data
 
 DB_DIR = Path(__file__).resolve().parents[1] / "packages" / "db"
 
@@ -53,6 +54,43 @@ def pg_session_factory():
         yield session_factory
     finally:
         engine.dispose()
+
+
+def _make_synthetic_data(n_rows: int = 60):
+    rng = np.random.default_rng(42)
+    x = pd.DataFrame({col: rng.uniform(0, 10, size=n_rows) for col in FEATURE_COLUMNS})[
+        FEATURE_COLUMNS
+    ]
+    x["is_ghost"] = rng.integers(0, 2, size=n_rows)
+    x["no_transactions"] = rng.integers(0, 2, size=n_rows)
+    x["last_auto_renew"] = rng.integers(0, 2, size=n_rows)
+    x.loc[0, "days_to_expire"] = np.nan
+    y = pd.Series(rng.integers(0, 2, size=n_rows))
+    return x, y
+
+
+def _write_valid_artifacts(artifacts_dir: Path) -> dict:
+    x, y = _make_synthetic_data()
+    pipeline = build_pipeline()
+    pipeline.fit(x, y)
+
+    predictor = ChurnPredictor(
+        pipeline=pipeline,
+        threshold=0.6135,
+        feature_names=FEATURE_COLUMNS,
+    )
+    model_path = artifacts_dir / "churn_model.joblib"
+    joblib.dump(predictor, model_path)
+
+    metadata = {
+        "threshold": 0.6135,
+        "feature_names": list(FEATURE_COLUMNS),
+        "sklearn_version": sklearn.__version__,
+        "lightgbm_version": lightgbm.__version__,
+        "model_sha256": compute_file_sha256(model_path),
+    }
+    (artifacts_dir / "metadata.json").write_text(json.dumps(metadata), encoding="utf-8")
+    return metadata
 
 
 def _write_tiny_csvs(data_dir: Path, n_users: int = 5) -> list[str]:
