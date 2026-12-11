@@ -97,7 +97,7 @@ def test_export_model_writes_model_sha256_to_metadata(tmp_path, monkeypatch):
     log_rows = []
     trans_rows = []
 
-    for msno, y_val in zip(users, labels):
+    for msno, y_val in zip(users, labels, strict=True):
         n_days = 2 if y_val == 1 else 15
         for d in range(n_days):
             log_rows.append(

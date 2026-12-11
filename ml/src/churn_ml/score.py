@@ -1,5 +1,7 @@
 import argparse
 import hashlib
+import logging
+import math
 import random
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -19,6 +21,8 @@ from churn_ml.features import DEFAULT_REF_DATE, FEATURE_COLUMNS, build_features
 ROOT_DIR = Path(__file__).resolve().parents[3]
 DATA_DIR = ROOT_DIR / "data"
 ARTIFACTS_DIR = ROOT_DIR / "ml" / "artifacts"
+
+logger = logging.getLogger(__name__)
 
 MEDIUM_RISK_CUTOFF = 0.35
 BATCH_SIZE = 2000
@@ -69,9 +73,10 @@ def generate_synthetic_contact(msno: str) -> dict[str, str]:
 
 def map_risk_tier(prob: float, threshold: float) -> str:
     """Map churn probability to 'high', 'medium', or 'low'."""
-    assert MEDIUM_RISK_CUTOFF < threshold, (
-        f"MEDIUM_RISK_CUTOFF ({MEDIUM_RISK_CUTOFF}) must be < threshold ({threshold})"
-    )
+    if MEDIUM_RISK_CUTOFF >= threshold:
+        raise ValueError(
+            f"MEDIUM_RISK_CUTOFF ({MEDIUM_RISK_CUTOFF}) must be < threshold ({threshold})"
+        )
     if prob >= threshold:
         return "high"
     if prob >= MEDIUM_RISK_CUTOFF:
@@ -84,7 +89,10 @@ def _to_json_value(val) -> int | float | None:
         return None
     if isinstance(val, (int, np.integer)):
         return int(val)
-    return round(float(val), 4)
+    num = float(val)
+    if not math.isfinite(num):
+        return None
+    return round(num, 4)
 
 
 def compute_top_reasons(predictor, X: pd.DataFrame, top_k: int = 3) -> list[list[dict]]:
@@ -99,22 +107,21 @@ def compute_top_reasons(predictor, X: pd.DataFrame, top_k: int = 3) -> list[list
     ]
 
     contrib = lgbm.booster_.predict(X_transformed, pred_contrib=True)
-    assert contrib.shape == (len(X_prepared), len(clean_names) + 1), (
-        f"Unexpected pred_contrib shape {contrib.shape}"
-    )
+    if contrib.shape != (len(X_prepared), len(clean_names) + 1):
+        raise ValueError(f"Unexpected pred_contrib shape {contrib.shape}")
 
     shap_values = contrib[:, :-1]
+    col_arrays = {col: X_prepared[col].to_numpy() for col in clean_names}
     reasons_all: list[list[dict]] = []
 
     for row_idx in range(len(X_prepared)):
         row_shap = shap_values[row_idx]
         top_indices = np.argsort(np.abs(row_shap))[::-1][:top_k]
-        raw_row = X_prepared.iloc[row_idx]
         reasons_all.append(
             [
                 {
                     "feature": clean_names[col_idx],
-                    "value": _to_json_value(raw_row[clean_names[col_idx]]),
+                    "value": _to_json_value(col_arrays[clean_names[col_idx]][row_idx]),
                     "impact": round(float(row_shap[col_idx]), 6),
                 }
                 for col_idx in top_indices
@@ -178,13 +185,42 @@ def run_scoring(
     predictor, metadata = load_verified_artifact(artifacts_dir)
     threshold = float(metadata["threshold"])
     model_version = str(metadata["model_sha256"])[:12]
-    assert MEDIUM_RISK_CUTOFF < threshold, (
-        f"MEDIUM_RISK_CUTOFF ({MEDIUM_RISK_CUTOFF}) must be < threshold ({threshold})"
-    )
+    if MEDIUM_RISK_CUTOFF >= threshold:
+        raise ValueError(
+            f"MEDIUM_RISK_CUTOFF ({MEDIUM_RISK_CUTOFF}) must be < threshold ({threshold})"
+        )
 
+    owned_engine = None
     if session_factory is None:
-        session_factory = make_session_factory(make_engine())
+        owned_engine = make_engine()
+        session_factory = make_session_factory(owned_engine)
 
+    try:
+        return _execute_scoring(
+            predictor=predictor,
+            threshold=threshold,
+            model_version=model_version,
+            ref_date=ref_date,
+            data_dir=data_dir,
+            session_factory=session_factory,
+            limit=limit,
+            batch_size=batch_size,
+        )
+    finally:
+        if owned_engine is not None:
+            owned_engine.dispose()
+
+
+def _execute_scoring(
+    predictor,
+    threshold: float,
+    model_version: str,
+    ref_date: str,
+    data_dir: Path,
+    session_factory,
+    limit: int | None,
+    batch_size: int,
+) -> int:
     run_date = date.fromisoformat(ref_date)
 
     # Tx 1: Create 'running' row and commit immediately.
@@ -269,9 +305,11 @@ def run_scoring(
                 )
             )
 
-        print(
-            f"Run {run_id} succeeded: scored {len(prediction_rows)} subscribers "
-            f"(ref_date={ref_date})"
+        logger.info(
+            "Run %s succeeded: scored %d subscribers (ref_date=%s)",
+            run_id,
+            len(prediction_rows),
+            ref_date,
         )
         return run_id
 
@@ -291,6 +329,10 @@ def run_scoring(
 
 
 def main() -> None:
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
     parser = argparse.ArgumentParser(description="Run weekly churn batch scoring.")
     parser.add_argument("--ref-date", default=DEFAULT_REF_DATE)
     parser.add_argument("--data-dir", type=Path, default=DATA_DIR)
