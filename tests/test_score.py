@@ -149,7 +149,7 @@ def test_map_risk_tier_cutoffs_and_guard():
     assert map_risk_tier(0.50, 0.6135) == "medium"
     assert map_risk_tier(0.3499, 0.6135) == "low"
 
-    with pytest.raises(AssertionError):
+    with pytest.raises(ValueError):
         map_risk_tier(0.5, 0.30)
 
 
@@ -173,7 +173,17 @@ def test_compute_top_reasons_strips_prefixes_and_preserves_nan():
             assert "__" not in r["feature"]
             assert r["feature"] in FEATURE_COLUMNS
 
+    all_row0_reasons = compute_top_reasons(
+        predictor, sample.iloc[[0]], top_k=len(FEATURE_COLUMNS)
+    )[0]
+    days_to_expire_entry = next(
+        r for r in all_row0_reasons if r["feature"] == "days_to_expire"
+    )
+    assert days_to_expire_entry["value"] is None
+
     assert _to_json_value(np.nan) is None
+    assert _to_json_value(np.inf) is None
+    assert _to_json_value(-np.inf) is None
 
 
 @requires_postgres
