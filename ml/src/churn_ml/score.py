@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 from churn_db.models import ChurnPrediction, Customer, ScoringRun
 from churn_db.session import make_engine, make_session_factory
+from sklearn.model_selection import train_test_split
 from sqlalchemy import update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
@@ -150,6 +151,20 @@ def _upsert_predictions(session, prediction_rows: list[dict], batch_size: int) -
         session.execute(stmt)
 
 
+def _read_filtered_csv(
+    path: Path, target_msnos: set[str], chunksize: int = 200_000
+) -> pd.DataFrame:
+    """Stream a large CSV in chunks and retain only rows for target_msnos."""
+    chunks: list[pd.DataFrame] = []
+    for chunk in pd.read_csv(path, chunksize=chunksize):
+        filtered = chunk[chunk["msno"].isin(target_msnos)]
+        if not filtered.empty:
+            chunks.append(filtered)
+    if not chunks:
+        return pd.read_csv(path, nrows=0)
+    return pd.concat(chunks, ignore_index=True)
+
+
 def run_scoring(
     ref_date: str = DEFAULT_REF_DATE,
     data_dir: Path = DATA_DIR,
@@ -193,15 +208,31 @@ def run_scoring(
 
     # Tx 2: Feature engineering, scoring, SHAP reasons, and bulk Postgres upsert.
     try:
-        users_df = pd.read_csv(data_dir / "train_v2.csv", usecols=["msno"])
+        sampled_logs_path = data_dir / "processed" / "sampled_logs.csv"
+        if sampled_logs_path.exists():
+            logs_path = sampled_logs_path
+            train_df = pd.read_csv(
+                data_dir / "train_v2.csv", usecols=["msno", "is_churn"]
+            )
+            if len(train_df) > 50_000:
+                users_df, _ = train_test_split(
+                    train_df[["msno"]],
+                    train_size=50_000,
+                    stratify=train_df["is_churn"],
+                    random_state=42,
+                )
+            else:
+                users_df = train_df[["msno"]]
+        else:
+            logs_path = data_dir / "user_logs_v2.csv"
+            users_df = pd.read_csv(data_dir / "train_v2.csv", usecols=["msno"])
+
         if limit is not None:
             users_df = users_df.head(limit)
 
-        logs_path = data_dir / "processed" / "sampled_logs.csv"
-        if not logs_path.exists():
-            logs_path = data_dir / "user_logs_v2.csv"
-        logs_df = pd.read_csv(logs_path)
-        trans_df = pd.read_csv(data_dir / "transactions_v2.csv")
+        target_msnos = set(users_df["msno"])
+        logs_df = _read_filtered_csv(logs_path, target_msnos)
+        trans_df = _read_filtered_csv(data_dir / "transactions_v2.csv", target_msnos)
 
         fm = build_features(users_df, logs_df, trans_df, ref_date=ref_date)
         X = fm[FEATURE_COLUMNS]
