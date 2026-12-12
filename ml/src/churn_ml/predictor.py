@@ -2,7 +2,7 @@ import pandas as pd
 
 
 class ChurnPredictor:
-    """Preprocess + model + threshold ko ek saath rakhta hai."""
+    """Bundles preprocessing pipeline, decision threshold, and feature schema."""
 
     def __init__(self, pipeline, threshold, feature_names, metadata=None):
         self.pipeline = pipeline
@@ -12,11 +12,11 @@ class ChurnPredictor:
 
     def _prepare(self, X):
         if not isinstance(X, pd.DataFrame):
-            raise TypeError("X ek pandas DataFrame hona chahiye")
+            raise TypeError("X must be a pandas DataFrame")
 
         missing = set(self.feature_names) - set(X.columns)
         if missing:
-            raise ValueError(f"Ye columns missing hain: {sorted(missing)}")
+            raise ValueError(f"Missing required feature columns: {sorted(missing)}")
 
         return X[self.feature_names]
 
