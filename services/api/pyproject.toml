@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "churn-api"
+version = "0.1.0"
+description = "Read-only FastAPI layer for TuneLoop churn predictions and CSV export"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.168.0",
+    "uvicorn[standard]>=0.56.0",
+    "pydantic>=2.14.4",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]

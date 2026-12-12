@@ -42,10 +42,11 @@ jobs:
           cache-dependency-path: |
             ml/pyproject.toml
             packages/db/pyproject.toml
+            services/api/pyproject.toml
             requirements-dev.txt
 
       - name: Install dependencies
-        run: pip install -e ./ml -e ./packages/db -r requirements-dev.txt
+        run: pip install -e ./ml -e ./packages/db -e ./services/api -r requirements-dev.txt
 
       - name: Lint
         run: ruff check .
